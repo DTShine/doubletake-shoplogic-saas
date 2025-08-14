@@ -1,0 +1,19 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() { return request.auth != null; }
+    function isSuperAdmin() { return isSignedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isSuperAdmin == true; }
+    function userDoc(uid) { return /databases/$(database)/documents/users/$(uid); }
+    function userHasShop(shopId) { return exists(userDoc(request.auth.uid)) && shopId in get(userDoc(request.auth.uid)).data.shops.map(s => s.shopId); }
+    function userRoleIn(shopId) { return get(userDoc(request.auth.uid)).data.shops.where(s => s.shopId == shopId)[0].role; }
+    match /users/{userId} { allow read, update: if isSignedIn() && (isSuperAdmin() || request.auth.uid == userId); allow create: if true; allow delete: if isSuperAdmin(); }
+    match /shops/{shopId} {
+      allow read: if isSignedIn() && (isSuperAdmin() || userHasShop(shopId));
+      allow write: if isSignedIn() && (isSuperAdmin() || (userHasShop(shopId) && userRoleIn(shopId) in ['admin','manager']));
+      match /{document=**} {
+        allow read: if isSignedIn() && (isSuperAdmin() || userHasShop(shopId));
+        allow write: if isSignedIn() && (isSuperAdmin() || (userHasShop(shopId) && userRoleIn(shopId) in ['admin','manager']));
+      }
+    }
+  }
+}
